@@ -1,4 +1,3 @@
-import "dotenv/config";
 import fs from "node:fs";
 import { z } from "zod";
 import { MultiServerMCPClient } from "@langchain/mcp-adapters";

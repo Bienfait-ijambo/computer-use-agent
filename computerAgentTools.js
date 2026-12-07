@@ -1,40 +1,14 @@
 import { tool } from "@langchain/core/tools";
 import { z } from "zod";
-import { createAgent,createMiddleware } from "langchain";
-
-import { ChatOpenAI } from "@langchain/openai";
-
-import "dotenv/config";
 
 
 
-const SAI_API_URL = "https://api.simular.ai"
-const SAI_API_KEY = "";
-// const SAI_API_KEY = "sapi_bL8CaNQPVdSClijfrgn7_Q0wueQyke5pkcBwlZ4Hv3k"
-
-
-
-export const toolMonitoringMiddleware = createMiddleware({
-  name: "ToolMonitoringMiddleware",
-  wrapToolCall: async (request, handler) => {
-    console.log(`Executing tool===============: ${request.toolCall.name}`);
-    console.log(`Arguments===================: ${JSON.stringify(request.toolCall.args)}`);
-
-    try {
-      const result = await handler(request);
-      console.log("Tool completed successfully=========");
-    
-      return result;
-    } catch (e) {
-      console.log(`Tool failed: ${e}`);
-      throw e;
-    }
-  },
-
-});
+const SAI_API_URL = process.env.SAI_API_URL || "https://api.simular.ai";
+const SAI_API_KEY = process.env.SAI_API_KEY;
 
 
 async function fetchMachines() {
+    console.log("Fetching machines from Simular Sai API...",SAI_API_KEY);
     if (!SAI_API_KEY) {
         throw new Error("SAI_API_KEY environment variable is not set.");
     }
@@ -50,16 +24,15 @@ async function fetchMachines() {
     }
 
     const data = await response.json();
-    console.log("Fetched machines:", data.machines);
     return data.machines || [];
 }
 
-
-
-
-
-async function pollEvents(sessionId) {
+async function pollEvents(sessionId?:string) {
     let cursor = null;
+
+    if(!sessionId) {
+        throw new Error("sessionId is required to poll events.");
+    }
 
     while (true) {
         const url = new URL(`${SAI_API_URL}/v1/agents/events`);
@@ -84,7 +57,7 @@ async function pollEvents(sessionId) {
 
         // Handle paused approval state per Simular API spec
         if (data.status === "needs_approval") {
-            const eventData = data.events?.find((e) => e.type === "data-approval-request")?.data;
+            const eventData = data.events?.find((e:any) => e.type === "data-approval-request")?.data;
             const approval = data.approval || eventData || {};
 
             return {
@@ -110,9 +83,9 @@ async function pollEvents(sessionId) {
     }
 }
 
-// // ============================================================================
-// // TOOL 1: list_machines
-// // ============================================================================
+// ============================================================================
+// TOOL 1: list_machines
+// ============================================================================
 export const list_machines = tool(
     async () => {
         try {
@@ -131,7 +104,8 @@ export const list_machines = tool(
                 machines,
             });
         } catch (error) {
-            return `Error listing machines: ${error.message}`;
+            console.log("Error listing machines:", (error as Error).message);
+            return `Error listing machines: ${(error as Error).message}`;
         }
     },
     {
@@ -152,9 +126,9 @@ Example Call:
     }
 );
 
-// // ============================================================================
-// // TOOL 2: run_computer_task
-// // ============================================================================
+// ============================================================================
+// TOOL 2: run_computer_task
+// ============================================================================
 export const run_computer_task = tool(
     async ({ task, machineId, sessionId }) => {
         try {
@@ -218,7 +192,7 @@ export const run_computer_task = tool(
                 ...outcome,
             });
         } catch (error) {
-            return `Error executing computer task: ${error.message}`;
+            return `Error executing computer task: ${(error as Error).message}`;
         }
     },
     {
@@ -256,9 +230,9 @@ task: "Open Gmail in Chrome, find the latest invoice email, and save the attachm
     }
 );
 
-// // ============================================================================
-// // TOOL 3: approve_computer_task
-// // ============================================================================
+// ============================================================================
+// TOOL 3: approve_computer_task
+// ============================================================================
 export const approve_computer_task = tool(
     async ({ sessionId, approvalId, response, waitOnly }) => {
         try {
@@ -293,7 +267,7 @@ export const approve_computer_task = tool(
             const outcome = await pollEvents(sessionId);
             return JSON.stringify(outcome);
         } catch (error) {
-            return `Error handling approval: ${error.message}`;
+            return `Error handling approval: ${(error as Error).message}`;
         }
     },
     {
@@ -329,30 +303,7 @@ waitOnly: true
     }
 );
 
-const llm = new ChatOpenAI({
-    model: "deepseek-v4.1-flash",
-    apiKey: process.env.COMET_API_KEY,
-    configuration: {
-        baseURL: "https://api.cometapi.com/v1",
-    },
-});
 
 
-
-const agent = createAgent({
-   
-    model: llm,
-    tools: [run_computer_task, list_machines, approve_computer_task],
-    middleware: [toolMonitoringMiddleware],
-});
-
-const response = await agent.invoke({
-    messages: [
-        {
-            role: "user",
-            content: "Run the following task on a computer: Open  in Chrome, and find the definition of ML based on wikipedia. Then, summarize it in a few sentences and save it to a text file on the Desktop named 'ML_summary.txt'."
-        }
-    ]
-});
-console.log("agent out put :////", response);
+export const computerTools = [list_machines, run_computer_task, approve_computer_task];
 
